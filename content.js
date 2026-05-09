@@ -58,6 +58,8 @@
       off: "Off",
       on: "On",
       autoPlay: "Auto Play:",
+      autoPlayDelay: "⏱️ Delay:",
+      autoPlayDelayRange: "{0}s – {1}s",
       me: "Me",
       white: "White",
       black: "Black",
@@ -197,6 +199,8 @@
       off: "Kapalı",
       on: "Açık",
       autoPlay: "Oto Oyna:",
+      autoPlayDelay: "⏱️ Gecikme:",
+      autoPlayDelayRange: "{0}s – {1}s",
       me: "Ben",
       white: "Beyaz",
       black: "Siyah",
@@ -335,6 +339,8 @@
       off: "Aus",
       on: "An",
       autoPlay: "Auto-Spielen:",
+      autoPlayDelay: "⏱️ Verzögerung:",
+      autoPlayDelayRange: "{0}s – {1}s",
       me: "Ich",
       white: "Weiß",
       black: "Schwarz",
@@ -503,6 +509,8 @@
   let autoDebounceTimer = null;
   let autoPlayEnabled = false;
   let autoPlayColor = "auto"; // "auto" | "w" | "b"
+  let autoPlayMinDelay = 3; // seconds
+  let autoPlayMaxDelay = 8; // seconds
   let antiBanEnabled = false;
   let moveCounter = 0;
   let autoMatchEnabled = false;
@@ -1769,10 +1777,12 @@
               t("bookMove", bookMove, (chosen.delay / 1000).toFixed(1)),
               "working",
             );
+          } else if (antiBanEnabled) {
+            chosen = antiBanChooseMove(response.moves);
           } else {
-            chosen = antiBanEnabled
-              ? antiBanChooseMove(response.moves)
-              : { move: response.moves[0].move, delay: 50 };
+            // Use user-configured delay range (random between min and max)
+            const userDelayMs = (autoPlayMinDelay + Math.random() * (autoPlayMaxDelay - autoPlayMinDelay)) * 1000;
+            chosen = { move: response.moves[0].move, delay: Math.round(userDelayMs) };
           }
           const delayMs = chosen.delay;
           const fenAtDecision = currentFen;
@@ -1870,6 +1880,12 @@
             <option value="w">${t("white")}</option>
             <option value="b">${t("black")}</option>
           </select>
+        </div>
+        <div class="taktik-row taktik-auto-row taktik-delay-row" style="display:none">
+          <label>${t("autoPlayDelay")}</label>
+          <input type="range" class="taktik-delay-min" min="1" max="30" value="${autoPlayMinDelay}" style="flex:1;accent-color:#ff9040">
+          <input type="range" class="taktik-delay-max" min="1" max="60" value="${autoPlayMaxDelay}" style="flex:1;accent-color:#ff9040">
+          <span class="taktik-delay-range-label" style="font-size:11px;font-weight:bold;color:#ff9040;min-width:60px;text-align:center">${t("autoPlayDelayRange", autoPlayMinDelay, autoPlayMaxDelay)}</span>
         </div>
         <div class="taktik-row taktik-auto-row">
           <label>${t("antiBan")}</label>
@@ -2133,6 +2149,8 @@
       autoPlayEnabled = autoPlayToggle.checked;
       autoPlayLabel.textContent = autoPlayEnabled ? t("on") : t("off");
       autoPlayLabel.style.color = autoPlayEnabled ? "#ff9040" : "#aaa";
+      // Show/hide delay range row
+      if (delayRow) delayRow.style.display = autoPlayEnabled ? "flex" : "none";
       // Oto oynama açılınca oto analiz de açık olmalı
       if (autoPlayEnabled && !autoMode) {
         autoToggle.checked = true;
@@ -2141,6 +2159,31 @@
     };
     autoPlayColorSel.onchange = () => {
       autoPlayColor = autoPlayColorSel.value;
+    };
+
+    // Delay range sliders
+    const delayRow = panelEl.querySelector(".taktik-delay-row");
+    const delayMinSlider = panelEl.querySelector(".taktik-delay-min");
+    const delayMaxSlider = panelEl.querySelector(".taktik-delay-max");
+    const delayRangeLabel = panelEl.querySelector(".taktik-delay-range-label");
+    function updateDelayLabel() {
+      delayRangeLabel.textContent = t("autoPlayDelayRange", autoPlayMinDelay, autoPlayMaxDelay);
+    }
+    delayMinSlider.oninput = () => {
+      autoPlayMinDelay = parseInt(delayMinSlider.value);
+      if (autoPlayMinDelay > autoPlayMaxDelay) {
+        autoPlayMaxDelay = autoPlayMinDelay;
+        delayMaxSlider.value = String(autoPlayMaxDelay);
+      }
+      updateDelayLabel();
+    };
+    delayMaxSlider.oninput = () => {
+      autoPlayMaxDelay = parseInt(delayMaxSlider.value);
+      if (autoPlayMaxDelay < autoPlayMinDelay) {
+        autoPlayMinDelay = autoPlayMaxDelay;
+        delayMinSlider.value = String(autoPlayMinDelay);
+      }
+      updateDelayLabel();
     };
 
     // Anti-ban toggle
@@ -2278,6 +2321,8 @@
           lb.textContent = t("on");
           lb.style.color = "#ff9040";
         }
+        const dr = panelEl.querySelector(".taktik-delay-row");
+        if (dr) dr.style.display = "flex";
       }
       if (savedAntiBan) {
         const el = panelEl.querySelector(".taktik-antiban-toggle");
@@ -2986,8 +3031,9 @@
     }
 
     let delay = gaussianRandom(meanDelay, stdDev);
-    delay = Math.max(100, Math.round(delay));
-    // Üst sınır: kalan sürenin %40'ı
+    delay = Math.max(autoPlayMinDelay * 1000, Math.round(delay));
+    // Üst sınır: kullanıcı max delay veya kalan sürenin %40'ı
+    delay = Math.min(delay, autoPlayMaxDelay * 1000);
     if (remaining < 999) delay = Math.min(delay, remaining * 400);
 
     // ─── Hamle seçimi — oyun fazına göre accuracy ───
